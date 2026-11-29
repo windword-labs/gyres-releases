@@ -6,6 +6,14 @@
     <description>Gyres Mac</description>
     <language>en</language>
     <item>
+      <title>Gyres Mac 0.18.0</title>
+      <pubDate>Sun, 29 Nov 2026 05:36:09 +0000</pubDate>
+      <sparkle:version>1365</sparkle:version>
+      <sparkle:shortVersionString>0.18.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/windword-labs/gyres-releases/releases/download/mac-v0.18.0/Gyres-Mac-darwin-arm64.zip" length="17297046" type="application/octet-stream" sparkle:edSignature="+HYZ5DcVoy+Kw6b294+yUF4eIPHWePrvAj0PatZ7WxEEY8BwoXPEx75KwZSKEqgVXU/N9fVb6UCgaTWFL+XKAQ==" />
+    </item>
+    <item>
       <title>Gyres Mac 0.17.0</title>
       <pubDate>Sat, 28 Nov 2026 10:56:19 +0000</pubDate>
       <sparkle:version>1352</sparkle:version>
@@ -76,14 +84,6 @@
       <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure url="https://github.com/windword-labs/gyres-releases/releases/download/mac-v0.11.0/Gyres-Mac-darwin-arm64.zip" length="9591332" type="application/octet-stream" sparkle:edSignature="62Yc5uFy+bA1IXSPhUrBs6Zzg4wFF2rYRvJcR+SAZ/JLwhrjD+Le3g644giQ0D3k68NVJR+2YUktcoOjlsZGBA==" />
-    </item>
-    <item>
-      <title>Gyres Mac 0.10.1</title>
-      <pubDate>Wed, 04 Nov 2026 02:45:32 +0000</pubDate>
-      <sparkle:version>1009</sparkle:version>
-      <sparkle:shortVersionString>0.10.1</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/windword-labs/gyres-releases/releases/download/mac-v0.10.1/Gyres-Mac-darwin-arm64.zip" length="9588702" type="application/octet-stream" sparkle:edSignature="X2ovBXifdbqd+M0HChY+DqT8G/q8eHNut+Dam6EzdL8/XPewA10Gy+gLBlVaR0uc/pMot+5GsguK2bdkY24HAA==" />
     </item>
   </channel>
 </rss>
