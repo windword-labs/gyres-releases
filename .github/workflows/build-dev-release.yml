@@ -194,27 +194,26 @@ jobs:
           mkdir -p dist
           ditto -c -k --keepParent "bin/Gyres Dev.app" dist/Gyres-Dev-darwin-arm64.zip
 
-      # Windows / Linux: the stable packaging scripts exactly as a stable tag
-      # would run them (they only build the production identity today), plus
-      # the stable payload check. These are a packaging check, kept as workflow
-      # artifacts, and never attached to the Gyres Dev prerelease.
-      - name: Package Windows
+      # Windows / Linux: isolated Gyres Dev packages (CHANNEL=develop, no updater token).
+      - name: Package Gyres Dev (Windows)
         if: matrix.os == 'windows'
         working-directory: source/apps/desktop
+        env:
+          CHANNEL: develop
         run: bash build/windows/package-windows.sh
 
-      - name: Package Linux
+      - name: Package Gyres Dev (Linux)
         if: matrix.os == 'linux'
         working-directory: source/apps/desktop
+        env:
+          CHANNEL: develop
         run: |
           bash build/linux/package-appimage.sh
           bash build/linux/package-native.sh
-          bash build/linux/package-core.sh
 
       - name: Verify packaged payload
-        if: matrix.os != 'darwin'
         working-directory: source/apps/desktop
-        run: python3 build/verify-package.py --platform '${{ matrix.os }}' --arch '${{ matrix.arch }}'
+        run: python3 build/verify-package.py --platform '${{ matrix.os }}' --arch '${{ matrix.arch }}' --channel develop
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -247,17 +246,40 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: package-macos-arm64
+          pattern: package-*
+          merge-multiple: true
           path: dist
 
       - name: Checksum and sign
         working-directory: dist
         env:
           RELEASE_ED25519_PRIVATE_KEY: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY }}
+          MATRIX: ${{ needs.validate.outputs.matrix }}
         run: |
           set -euo pipefail
-          sha256sum Gyres-Dev-darwin-arm64.zip > SHA256SUMS
+          files=()
+          while IFS= read -r plat; do
+            case "$plat" in
+              macos-arm64)
+                files+=(Gyres-Dev-darwin-arm64.zip)
+                ;;
+              windows-amd64|windows-arm64)
+                arch="${plat#windows-}"
+                files+=("Gyres-Dev-windows-${arch}.zip" "Gyres-Dev-windows-${arch}-installer.exe")
+                ;;
+              linux-amd64|linux-arm64)
+                arch="${plat#linux-}"
+                files+=("Gyres-Dev-linux-${arch}.AppImage" "Gyres-Dev-linux-${arch}.deb" "Gyres-Dev-linux-${arch}.rpm")
+                ;;
+              *)
+                echo "unexpected platform in matrix: $plat" >&2
+                exit 1
+                ;;
+            esac
+          done < <(jq -r '.include[].platform' <<<"$MATRIX")
+          sha256sum "${files[@]}" > SHA256SUMS
           bash ../releases/scripts/sign-sha256sums.sh . ../source/packages/appdata/releasesig/keys
+          cat SHA256SUMS
 
       - name: Publish prerelease
         working-directory: dist
@@ -269,8 +291,10 @@ jobs:
           CHECKED: ${{ join(fromJSON(needs.validate.outputs.matrix).include.*.platform, ', ') }}
         run: |
           set -euo pipefail
+          mapfile -t files < <(awk '{print $2}' SHA256SUMS)
+          test "${#files[@]}" -gt 0
           NOTES="$(cat <<EOF
-          Gyres Dev (Developer ID, macos-arm64)
+          Gyres Dev (${CHECKED})
 
           - source: windword-labs/gyres@${SHA}
           - ${TITLE}
@@ -282,6 +306,6 @@ jobs:
             --prerelease \
             --title "Gyres Dev ${TAG}" \
             --notes "$NOTES" \
-            Gyres-Dev-darwin-arm64.zip \
+            "${files[@]}" \
             SHA256SUMS \
             SHA256SUMS.sig
