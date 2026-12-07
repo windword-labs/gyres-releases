@@ -1,0 +1,183 @@
+name: Build Gyres iOS TestFlight
+
+# Gyres iOS (apps/ios/gyres-ios in windword-labs/gyres): manually dispatched TestFlight
+# archive and upload on the xcode-27 runner using App Store Connect API key cloud signing.
+# Never publishes to GitHub Releases or uploads build artifacts.
+run-name: Gyres iOS TestFlight ${{ github.event.client_payload.sha || inputs.sha || 'main' }}
+
+on:
+  repository_dispatch:
+    types: [build-ios-testflight]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full 40-char commit SHA on gyres main (leave empty for latest main)
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: Archive and run upload.sh --check without uploading to TestFlight
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+      short_version: ${{ steps.meta.outputs.short_version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+    steps:
+      - name: Require secrets
+        env:
+          PRIVATE_REPO_PAT: ${{ secrets.PRIVATE_REPO_PAT }}
+          IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          IOS_ASC_KEY_P8_BASE64: ${{ secrets.IOS_ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$PRIVATE_REPO_PAT" ] || missing="$missing PRIVATE_REPO_PAT"
+          [ -n "$IOS_ASC_KEY_ID" ] || missing="$missing IOS_ASC_KEY_ID"
+          [ -n "$IOS_ASC_ISSUER_ID" ] || missing="$missing IOS_ASC_ISSUER_ID"
+          [ -n "$IOS_ASC_KEY_P8_BASE64" ] || missing="$missing IOS_ASC_KEY_P8_BASE64"
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            exit 1
+          fi
+
+      - name: Checkout gyres main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: windword-labs/gyres
+          token: ${{ secrets.PRIVATE_REPO_PAT }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+
+      - name: Resolve and validate commit
+        id: meta
+        working-directory: source
+        env:
+          RAW_SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+          RAW_DRY_RUN: ${{ github.event.client_payload.dry_run || inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          SHA="$(printf '%s' "$RAW_SHA" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+          if [ -z "$SHA" ]; then
+            SHA="$(git rev-parse origin/main)"
+          fi
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a full 40-char commit SHA" >&2; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "SHA $SHA is not on gyres main" >&2; exit 1; }
+          git checkout --quiet --detach "$SHA"
+          # shellcheck disable=SC1091
+          . ./apps/ios/gyres-ios/scripts/release-version.sh
+          VERSION="$(gyres_ios_marketing_version "$PWD")"
+          BUILD="$(gyres_ios_build_number "$PWD")"
+          DRY_RUN=false
+          if [ "$RAW_DRY_RUN" = "true" ]; then
+            DRY_RUN=true
+          fi
+          echo "Resolved Gyres iOS $VERSION ($BUILD) at $SHA (dry_run=$DRY_RUN)"
+          {
+            echo "sha=$SHA"
+            echo "dry_run=$DRY_RUN"
+            echo "short_version=$VERSION"
+            echo "build_number=$BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+  testflight:
+    needs: validate
+    # Xcode 27 (the project's format); public preview image, see actions/runner-images#14404.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+    steps:
+      - name: Checkout gyres at validated SHA
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: windword-labs/gyres
+          token: ${{ secrets.PRIVATE_REPO_PAT }}
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+
+      - name: Verify origin/main ref for archive guard
+        working-directory: source
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main || true
+          git rev-parse --verify --quiet origin/main >/dev/null || git update-ref refs/remotes/origin/main HEAD
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10
+
+      - name: Install transcript page dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile --filter "@jetstream/transcript-page..."
+
+      - name: Write App Store Connect API key
+        env:
+          IOS_ASC_KEY_P8_BASE64: ${{ secrets.IOS_ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEY_DIR="${{ runner.temp }}/asc-keys"
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+          KEY_PATH="$KEY_DIR/AuthKey.p8"
+          export KEY_PATH
+          python3 -c 'import base64, os; open(os.environ["KEY_PATH"], "wb").write(base64.b64decode(os.environ["IOS_ASC_KEY_P8_BASE64"]))'
+          chmod 600 "$KEY_PATH"
+
+      - name: Archive iOS app
+        working-directory: source
+        env:
+          GYRES_IOS_OUT: ${{ runner.temp }}/ios-release
+          GYRES_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          GYRES_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          GYRES_ASC_KEY_PATH: ${{ runner.temp }}/asc-keys/AuthKey.p8
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sh apps/ios/gyres-ios/scripts/archive.sh
+
+      - name: Validate export command
+        working-directory: source
+        env:
+          GYRES_IOS_OUT: ${{ runner.temp }}/ios-release
+          GYRES_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          GYRES_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          GYRES_ASC_KEY_PATH: ${{ runner.temp }}/asc-keys/AuthKey.p8
+        run: sh apps/ios/gyres-ios/scripts/upload.sh --check
+
+      - name: Upload to TestFlight
+        if: needs.validate.outputs.dry_run != 'true'
+        working-directory: source
+        env:
+          GYRES_IOS_OUT: ${{ runner.temp }}/ios-release
+          GYRES_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          GYRES_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          GYRES_ASC_KEY_PATH: ${{ runner.temp }}/asc-keys/AuthKey.p8
+        run: sh apps/ios/gyres-ios/scripts/upload.sh
+
+      - name: Clean up key and build outputs
+        if: always()
+        run: rm -rf "${{ runner.temp }}/asc-keys" "${{ runner.temp }}/ios-release"

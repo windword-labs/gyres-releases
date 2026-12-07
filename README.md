@@ -49,6 +49,7 @@ Secrets:
 - `RELEASE_ED25519_PRIVATE_KEY`: Ed25519 PEM private key that signs `SHA256SUMS` (set by the owner; its public half is `keys/primary.pem` in the source)
 - `SPARKLE_ED_PRIVATE_KEY`: Gyres Mac Sparkle EdDSA private key (set by the owner)
 - macOS signing: `CSC_LINK_BASE64`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`
+- iOS TestFlight (App Store Connect API key): `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID`, `IOS_ASC_KEY_P8_BASE64`
 - `GYRES_BOT_WEBHOOK_KEY`: Grok Bot webhook sender key (notify-stable-release.yml only; never log or paste it)
 
 ## Stable release notifications
@@ -77,3 +78,12 @@ Each is Developer ID signed, notarized and EdDSA-signed for Sparkle; the publish
 adds it to `mac/appcast.xml` or `mac/appcast-dev.xml` on the `appcast` branch
 (`scripts/mac-appcast.py`), which www.gyres.app serves under `/mac/`. A manual run
 with a SHA is a build check that never publishes.
+
+## Gyres iOS (TestFlight)
+
+`build-ios-testflight.yml` builds and uploads the native iOS app (`apps/ios/gyres-ios`
+in the source repo) to TestFlight on the `xcode-27` runner when triggered manually
+(`workflow_dispatch`, optionally with a specific `main` SHA and `dry_run` flag) or via
+`repository_dispatch` (`build-ios-testflight`). It signs and uploads directly to App
+Store Connect using the `IOS_ASC_*` API key secrets and never publishes to GitHub
+Releases or uploads build artifacts.
