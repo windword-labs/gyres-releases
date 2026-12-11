@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           if [ "$EVENT" = repository_dispatch ]; then
-            [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+$ ]] || exit 1
+            [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
